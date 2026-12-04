@@ -8,6 +8,13 @@
       "when": 1796371579150,
       "tag": "0000_shallow_junta",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796373446337,
+      "tag": "0001_classy_magma",
+      "breakpoints": true
     }
   ]
 }

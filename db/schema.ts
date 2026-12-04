@@ -48,7 +48,29 @@ export const tasksTable = pgTable(
   ]
 );
 
+export const passwordResetTokensTable = pgTable(
+  "password_reset_tokens",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => usersTable.id, { onDelete: "cascade" }),
+    tokenHash: text("token_hash").notNull().unique(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index("idx_password_reset_tokens_user").on(table.userId),
+    index("idx_password_reset_tokens_expires").on(table.expiresAt),
+  ]
+);
+
 export type UserRecord = typeof usersTable.$inferSelect;
 export type NewUserRecord = typeof usersTable.$inferInsert;
 export type TaskRecord = typeof tasksTable.$inferSelect;
 export type NewTaskRecord = typeof tasksTable.$inferInsert;
+export type PasswordResetTokenRecord =
+  typeof passwordResetTokensTable.$inferSelect;

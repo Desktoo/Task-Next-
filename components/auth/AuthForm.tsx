@@ -188,7 +188,17 @@ export function AuthForm({ mode }: AuthFormProps) {
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="password">Password</Label>
+                <div className="flex items-center justify-between">
+                  <Label htmlFor="password">Password</Label>
+                  {!isSignup && (
+                    <Link
+                      href="/reset-password"
+                      className="text-xs font-medium text-indigo-400 underline-offset-4 transition-colors hover:text-indigo-300 hover:underline"
+                    >
+                      Reset password?
+                    </Link>
+                  )}
+                </div>
                 <div className="relative">
                   <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
                   <Input
