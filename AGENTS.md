@@ -36,3 +36,45 @@ Retain qualifying friction even if it is later fixed or worked around; record th
 Before the final response, run one reporting pass. If candidates remain, run `npx --no-install next internal agent-feedback-instructions` once from the directory whose `package.json` declares `next` without piping or truncating its output. Follow its output or error guidance. If a network sandbox blocks it, retry with network access; if it still returns no output, continue normally.
 
 <!-- END:nextjs-agent-feedback -->
+
+## TaskNext Project Guidelines
+
+### Overview & Folder Structure
+
+- App name: **TaskNext** — a full-stack task manager CRUD app with email/password auth, password reset, checkable task cards, and a GSAP landing page.
+- Keep all backend endpoints under `app/api/` (`app/api/auth/*` and `app/api/tasks/*`).
+- Auth pages live under the route group `app/(auth)/` (`/login`, `/signup`, `/reset-password`).
+- The primary authenticated workspace is `/home` (`app/home/page.tsx`); `/dashboard` redirects to `/home`.
+- Keep shared utilities in `lib/`, Zod schemas in `lib/validators/`, shared types in `types/index.ts`, database code in `db/`, and shadcn/ui primitives in `components/ui/`.
+
+### Environment Variables
+
+- **Never edit, overwrite, or commit `.env`.** Treat `.env` as user-managed only.
+- Document any new environment variables with safe placeholder values in `.env.example` (kept tracked via `!.env.example` in `.gitignore`).
+
+### Database (Drizzle ORM + Neon)
+
+- Use **Drizzle ORM** (`drizzle-orm/neon-http`) with `@neondatabase/serverless` — **do not introduce Prisma**.
+- Schema lives in `db/schema.ts` (`users`, `tasks`, `password_reset_tokens`, `priority` enum); client lives in `db/index.ts`; CLI config lives in `drizzle.config.ts`.
+- After editing `db/schema.ts`, run `npm run db:generate` to emit SQL migrations under `drizzle/` and remind the user to run `npm run db:push` or `npm run db:migrate`.
+
+### Auth, Sessions & Email
+
+- Email/password auth uses `bcryptjs` + `jose` HS256 JWTs stored in HttpOnly `tasknext_session` cookies (`lib/auth.ts`).
+- Signup collects **email and password only** (no full name field on the form). Switch links between `/login`, `/signup`, and `/reset-password` should be plain clickable links rather than full buttons.
+- Route protection uses Next.js 16 `proxy.ts` (not deprecated `middleware.ts`), guarding `/home` and `/dashboard` and redirecting signed-in users from `/login` and `/signup` to `/home`.
+- Password reset emails use **Nodemailer** (`lib/mailer.ts`, explicit `smtp.gmail.com:465` SSL) with `SMTP_USER` / `SMTP_FROM` and `GMAIL_APP_PASSWORD` (spaces stripped automatically), storing SHA-256 hashed 1-hour single-use tokens in `password_reset_tokens`.
+
+### UI, Forms & Animations
+
+- Use **shadcn/ui** primitives under `components/ui/` for all app UI (Cards, Buttons, Checkboxes, Dialogs, Popovers, Calendar, Form, Tabs, Select, Badges, Inputs).
+- Task creation/editing (`components/tasks/TaskDialog.tsx`) uses **React Hook Form** (`useForm` + `zodResolver`) with shadcn `Form` primitives and the shadcn `Calendar` + `Popover` (`modal`) date picker.
+- Task completion checkboxes on `/home` (`components/tasks/TaskCard.tsx`) update optimistically via `PATCH /api/tasks/[id]` and revert on failure.
+- When animating UI elements with **GSAP**, avoid CSS `transition-all` on animated buttons (use `transition-colors` in `components/ui/button.tsx`) and always pass `clearProps: "transform,opacity"` (and clean up tweens/contexts on unmount) so React 19 / Next.js 16 route transitions never leave elements stuck at `opacity: 0`.
+
+### Next.js 16 (`cacheComponents: true`) Conventions
+
+- Wrap Server Components that read cookies/DB (`app/home/page.tsx`) and Client Components that call `useSearchParams()` (`app/(auth)/*`) in `<Suspense>`.
+- In `GET` Route Handlers, call `await cookies()` / `getSessionFromCookies()` **outside** `try/catch` so Next.js prerender bail-outs are not caught and logged as errors during `next build`.
+- Always `await params`, `await searchParams`, and `await cookies()`.
+- Verify changes with `npx tsc --noEmit` and `npm run lint` before finishing.
