@@ -195,6 +195,7 @@ export function LandingPage() {
             opacity: 0,
             stagger: 0.08,
             duration: 0.5,
+            clearProps: "transform,opacity",
           },
           "-=0.3"
         )

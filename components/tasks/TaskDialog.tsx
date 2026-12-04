@@ -1,8 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { Loader2 } from "lucide-react";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { format } from "date-fns";
+import { CalendarIcon, Loader2, X } from "lucide-react";
+import { z } from "zod";
 import type { TaskItem, TaskPriority } from "@/types";
+import { cn } from "@/lib/utils";
 import {
   Dialog,
   DialogContent,
@@ -12,9 +17,21 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { Calendar } from "@/components/ui/calendar";
+import {
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import { Label } from "@/components/ui/label";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import {
   Select,
   SelectContent,
@@ -22,6 +39,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 
 export interface TaskDialogValues {
   title: string;
@@ -37,9 +55,26 @@ interface TaskDialogProps {
   onSubmit: (values: TaskDialogValues) => Promise<void>;
 }
 
-function toDateInputValue(iso: string | null | undefined): string {
-  if (!iso) return "";
-  return iso.slice(0, 10);
+const taskFormSchema = z.object({
+  title: z
+    .string()
+    .trim()
+    .min(1, "Please enter a task title.")
+    .max(160, "Title must be 160 characters or fewer."),
+  description: z
+    .string()
+    .trim()
+    .max(2000, "Description must be 2000 characters or fewer."),
+  priority: z.enum(["LOW", "MEDIUM", "HIGH"]),
+  dueDate: z.date().optional(),
+});
+
+type TaskFormSchema = z.infer<typeof taskFormSchema>;
+
+function parseInitialDate(iso: string | null | undefined): Date | undefined {
+  if (!iso) return undefined;
+  const parsed = new Date(iso);
+  return Number.isNaN(parsed.getTime()) ? undefined : parsed;
 }
 
 export function TaskDialog({
@@ -48,44 +83,35 @@ export function TaskDialog({
   onOpenChange,
   onSubmit,
 }: TaskDialogProps) {
-  const [title, setTitle] = useState(initialTask?.title ?? "");
-  const [description, setDescription] = useState(
-    initialTask?.description ?? ""
-  );
-  const [priority, setPriority] = useState<TaskPriority>(
-    initialTask?.priority ?? "MEDIUM"
-  );
-  const [dueDate, setDueDate] = useState(
-    toDateInputValue(initialTask?.dueDate)
-  );
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const [serverError, setServerError] = useState<string | null>(null);
 
   const isEdit = Boolean(initialTask);
 
-  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    if (!title.trim()) {
-      setError("Please enter a task title.");
-      return;
-    }
+  const form = useForm<TaskFormSchema>({
+    resolver: zodResolver(taskFormSchema),
+    defaultValues: {
+      title: initialTask?.title ?? "",
+      description: initialTask?.description ?? "",
+      priority: initialTask?.priority ?? "MEDIUM",
+      dueDate: parseInitialDate(initialTask?.dueDate),
+    },
+  });
 
-    setError(null);
-    setSaving(true);
+  const handleFormSubmit = async (values: TaskFormSchema) => {
+    setServerError(null);
     try {
       await onSubmit({
-        title: title.trim(),
-        description: description.trim(),
-        priority,
-        dueDate,
+        title: values.title,
+        description: values.description,
+        priority: values.priority,
+        dueDate: values.dueDate ? format(values.dueDate, "yyyy-MM-dd") : "",
       });
       onOpenChange(false);
     } catch (err) {
-      setError(
+      setServerError(
         err instanceof Error ? err.message : "Failed to save task. Try again."
       );
-    } finally {
-      setSaving(false);
     }
   };
 
@@ -101,93 +127,177 @@ export function TaskDialog({
           </DialogDescription>
         </DialogHeader>
 
-        {error && (
+        {serverError && (
           <p
             role="alert"
             className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-200"
           >
-            {error}
+            {serverError}
           </p>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="space-y-2">
-            <Label htmlFor="dialog-task-title">Title</Label>
-            <Input
-              id="dialog-task-title"
-              required
-              autoFocus
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g., Ship TaskNext home cards"
+        <Form {...form}>
+          <form
+            onSubmit={form.handleSubmit(handleFormSubmit)}
+            className="space-y-4"
+            noValidate
+          >
+            <FormField
+              control={form.control}
+              name="title"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Title</FormLabel>
+                  <FormControl>
+                    <Input
+                      autoFocus
+                      placeholder="e.g., Ship TaskNext home cards"
+                      {...field}
+                    />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
             />
-          </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="dialog-task-description">
-              Description{" "}
-              <span className="text-muted-foreground font-normal">
-                (optional)
-              </span>
-            </Label>
-            <Textarea
-              id="dialog-task-description"
-              rows={3}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="Add context, subtasks, or notes..."
+            <FormField
+              control={form.control}
+              name="description"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>
+                    Description{" "}
+                    <span className="font-normal text-muted-foreground">
+                      (optional)
+                    </span>
+                  </FormLabel>
+                  <FormControl>
+                    <Textarea
+                      rows={3}
+                      placeholder="Add context, subtasks, or notes..."
+                      {...field}
+                    />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
             />
-          </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div className="space-y-2">
-              <Label htmlFor="dialog-task-priority">Priority</Label>
-              <Select
-                value={priority}
-                onValueChange={(value) => setPriority(value as TaskPriority)}
-              >
-                <SelectTrigger id="dialog-task-priority">
-                  <SelectValue placeholder="Select priority" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="LOW">Low</SelectItem>
-                  <SelectItem value="MEDIUM">Medium</SelectItem>
-                  <SelectItem value="HIGH">High</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <FormField
+                control={form.control}
+                name="priority"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Priority</FormLabel>
+                    <Select
+                      value={field.value}
+                      onValueChange={field.onChange}
+                    >
+                      <FormControl>
+                        <SelectTrigger>
+                          <SelectValue placeholder="Select priority" />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent>
+                        <SelectItem value="LOW">Low</SelectItem>
+                        <SelectItem value="MEDIUM">Medium</SelectItem>
+                        <SelectItem value="HIGH">High</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
 
-            <div className="space-y-2">
-              <Label htmlFor="dialog-task-due-date">
-                Due date{" "}
-                <span className="text-muted-foreground font-normal">
-                  (optional)
-                </span>
-              </Label>
-              <Input
-                id="dialog-task-due-date"
-                type="date"
-                value={dueDate}
-                onChange={(e) => setDueDate(e.target.value)}
-                className="[color-scheme:dark]"
+              <FormField
+                control={form.control}
+                name="dueDate"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>
+                      Due date{" "}
+                      <span className="font-normal text-muted-foreground">
+                        (optional)
+                      </span>
+                    </FormLabel>
+                    <div className="flex items-center gap-1.5">
+                      <Popover
+                        modal
+                        open={calendarOpen}
+                        onOpenChange={setCalendarOpen}
+                      >
+                        <PopoverTrigger asChild>
+                          <FormControl>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              className={cn(
+                                "h-10 flex-1 justify-start rounded-xl px-3.5 text-left font-normal",
+                                !field.value && "text-muted-foreground"
+                              )}
+                            >
+                              <CalendarIcon className="size-4 text-slate-400" />
+                              {field.value ? (
+                                format(field.value, "PPP")
+                              ) : (
+                                <span>Pick a date</span>
+                              )}
+                            </Button>
+                          </FormControl>
+                        </PopoverTrigger>
+                        <PopoverContent className="w-auto p-2" align="start">
+                          <Calendar
+                            mode="single"
+                            selected={field.value}
+                            onSelect={(date) => {
+                              field.onChange(date);
+                              setCalendarOpen(false);
+                            }}
+                            autoFocus
+                          />
+                        </PopoverContent>
+                      </Popover>
+
+                      {field.value && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          aria-label="Clear due date"
+                          onClick={() => field.onChange(undefined)}
+                          className="size-9 shrink-0"
+                        >
+                          <X className="size-4" />
+                        </Button>
+                      )}
+                    </div>
+                    <FormMessage />
+                  </FormItem>
+                )}
               />
             </div>
-          </div>
 
-          <DialogFooter className="border-t border-white/[0.07] pt-4">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => onOpenChange(false)}
-            >
-              Cancel
-            </Button>
-            <Button type="submit" disabled={saving}>
-              {saving && <Loader2 className="size-4 animate-spin" />}
-              {isEdit ? "Save changes" : "Add task"}
-            </Button>
-          </DialogFooter>
-        </form>
+            <DialogFooter className="border-t border-white/[0.07] pt-4">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => onOpenChange(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={form.formState.isSubmitting}
+              >
+                {form.formState.isSubmitting && (
+                  <Loader2 className="size-4 animate-spin" />
+                )}
+                {isEdit ? "Save changes" : "Add task"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </Form>
       </DialogContent>
     </Dialog>
   );
